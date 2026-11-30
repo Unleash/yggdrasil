@@ -2208,10 +2208,6 @@ mod advanced_rule_tests {
 
         // sanity check that our base strategy actually does enable the flag
         // and the above was not a false negative
-        assert!(engine.is_enabled(
-            "contains-no-enabled-rule",
-            &Context::default(),
-            &None
-        ));
+        assert!(engine.is_enabled("contains-no-enabled-rule", &Context::default(), &None));
     }
 }
