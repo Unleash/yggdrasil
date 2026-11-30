@@ -11,7 +11,7 @@ fn is_enabled(engine: &EngineState, toggle_name: &str, context: &Context) {
 }
 
 fn benchmark_with_no_strategy(c: &mut Criterion) {
-    let mut engine = EngineState::default();
+    let engine = EngineState::default();
     engine.apply_client_features(ClientFeatures {
         version: 2,
         features: vec![ClientFeature {
@@ -38,7 +38,7 @@ fn benchmark_with_no_strategy(c: &mut Criterion) {
 }
 
 fn benchmark_with_single_constraint(c: &mut Criterion) {
-    let mut engine = EngineState::default();
+    let engine = EngineState::default();
     engine.apply_client_features(ClientFeatures {
         version: 2,
         features: vec![ClientFeature {
@@ -80,7 +80,7 @@ fn benchmark_with_single_constraint(c: &mut Criterion) {
 }
 
 fn benchmark_with_two_constraints(c: &mut Criterion) {
-    let mut engine = EngineState::default();
+    let engine = EngineState::default();
     engine.apply_client_features(ClientFeatures {
         version: 2,
         features: vec![ClientFeature {
@@ -132,7 +132,7 @@ fn benchmark_with_two_constraints(c: &mut Criterion) {
 }
 
 fn benchmark_engine_ingestion(c: &mut Criterion) {
-    let mut engine = EngineState::default();
+    let engine = EngineState::default();
     let state = ClientFeatures {
         version: 2,
         features: vec![ClientFeature {
