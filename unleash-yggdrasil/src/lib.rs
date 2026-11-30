@@ -214,7 +214,19 @@ pub fn compile(
 ) -> CompiledToggle {
     let enabled_rule = (|| {
         let strategies = toggle.strategies.clone().unwrap_or_default();
+
+        #[cfg(not(feature = "advanced-rules"))]
         let rule_text = upgrade(&strategies, segment_map)?;
+
+        #[cfg(feature = "advanced-rules")]
+        let rule_text: String = {
+            if let Some(enabled_rule) = &toggle.enabled_rule {
+                enabled_rule.clone()
+            } else {
+                upgrade(&strategies, segment_map)?
+            }
+        };
+
         compile_rule(rule_text.as_str())
     })()
     .unwrap_or_else(|e| {
@@ -2143,5 +2155,63 @@ mod test {
     fn engine_is_send_and_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<EngineState>();
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "advanced-rules")]
+mod advanced_rule_tests {
+
+    use super::*;
+    use unleash_types::client_features::Strategy;
+
+    #[test]
+    fn test_grammar_rules_are_preferred_over_base_strategies() {
+        let engine = EngineState::default();
+
+        let always_on_strategy = Strategy {
+            name: "default".into(),
+            constraints: None,
+            parameters: None,
+            segments: None,
+            sort_order: None,
+            variants: None,
+        };
+
+        let client_features = ClientFeatures {
+            features: vec![
+                ClientFeature {
+                    name: "contains-an-enabled-rule-disabling-the-flag".into(),
+                    enabled: true,
+                    strategies: Some(vec![always_on_strategy.clone()]),
+                    enabled_rule: Some("false".into()),
+                    ..Default::default()
+                },
+                ClientFeature {
+                    name: "contains-no-enabled-rule".into(),
+                    enabled: true,
+                    strategies: Some(vec![always_on_strategy.clone()]),
+                    ..Default::default()
+                },
+            ],
+            version: 2,
+            ..Default::default()
+        };
+
+        engine.take_state(UpdateMessage::FullResponse(client_features));
+
+        assert!(!engine.is_enabled(
+            "contains-an-enabled-rule-disabling-the-flag",
+            &Context::default(),
+            &None
+        ));
+
+        // sanity check that our base strategy actually does enable the flag
+        // and the above was not a false negative
+        assert!(engine.is_enabled(
+            "contains-no-enabled-rule",
+            &Context::default(),
+            &None
+        ));
     }
 }
