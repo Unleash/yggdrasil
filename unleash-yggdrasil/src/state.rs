@@ -49,7 +49,7 @@ pub struct EnrichedContext<'a> {
     pub toggle_name: &'a str,
     pub runtime_hostname: Option<&'a str>,
     #[cfg(feature = "advanced-rules")]
-    pub external_rules: HashMap<String, RuleFragment>,
+    pub segment_rules: Option<&'a HashMap<String, RuleFragment>>,
 }
 
 impl<'a> EnrichedContext<'a> {
@@ -70,7 +70,7 @@ impl<'a> EnrichedContext<'a> {
             toggle_name,
             runtime_hostname: None,
             #[cfg(feature = "advanced-rules")]
-            external_rules: HashMap::new(),
+            segment_rules: None,
         }
     }
 }
@@ -89,7 +89,18 @@ impl<'a> EnrichedContext<'a> {
             toggle_name,
             runtime_hostname: self.runtime_hostname,
             #[cfg(feature = "advanced-rules")]
-            external_rules: self.external_rules.clone(),
+            segment_rules: self.segment_rules,
+        }
+    }
+
+    #[cfg(feature = "advanced-rules")]
+    pub(crate) fn with_segment_rules(
+        &self,
+        segment_rules: Option<&'a HashMap<String, RuleFragment>>,
+    ) -> Self {
+        Self {
+            segment_rules: self.segment_rules.or(segment_rules),
+            ..*self
         }
     }
 }

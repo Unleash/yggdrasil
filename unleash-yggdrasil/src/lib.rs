@@ -303,6 +303,8 @@ pub struct EngineState {
     toggle_metrics_start: AtomicI64,
     pub started: DateTime<Utc>,
     impact_metrics: impact_metrics::InMemoryMetricRegistry,
+    #[cfg(feature = "advanced-rules")]
+    pub segment_rules: ArcSwap<HashMap<String, RuleFragment>>,
 }
 
 impl EngineState {
@@ -314,6 +316,8 @@ impl EngineState {
             previous_state: Default::default(),
             started,
             impact_metrics: Default::default(),
+            #[cfg(feature = "advanced-rules")]
+            segment_rules: Default::default(),
         }
     }
 }
@@ -328,6 +332,8 @@ impl Default for EngineState {
             previous_state: Default::default(),
             started: Utc::now(),
             impact_metrics: Default::default(),
+            #[cfg(feature = "advanced-rules")]
+            segment_rules: Default::default(),
         }
     }
 }
@@ -599,6 +605,14 @@ impl EngineState {
     }
 
     fn enabled(&self, toggle: &CompiledToggle, context: &EnrichedContext) -> bool {
+        #[cfg(feature = "advanced-rules")]
+        let segment_rules = context
+            .segment_rules
+            .is_none()
+            .then(|| self.segment_rules.load());
+        #[cfg(feature = "advanced-rules")]
+        let context = &context.with_segment_rules(segment_rules.as_deref().map(Arc::as_ref));
+
         toggle.enabled
             && self.is_parent_dependency_satisfied(toggle, context)
             && (toggle.compiled_strategy)(context)
@@ -798,6 +812,14 @@ impl EngineState {
         toggle: &'a CompiledToggle,
         context: &EnrichedContext,
     ) -> (bool, Option<MatchedStrategyVariants<'a>>) {
+        #[cfg(feature = "advanced-rules")]
+        let segment_rules = context
+            .segment_rules
+            .is_none()
+            .then(|| self.segment_rules.load());
+        #[cfg(feature = "advanced-rules")]
+        let context = &context.with_segment_rules(segment_rules.as_deref().map(Arc::as_ref));
+
         if !toggle.enabled || !self.is_parent_dependency_satisfied(toggle, context) {
             return (false, None);
         }
@@ -2165,6 +2187,58 @@ mod advanced_rule_tests {
 
     use super::*;
     use unleash_types::client_features::Strategy;
+
+    #[test]
+    fn engine_evaluates_segment_rules() {
+        let engine = EngineState::default();
+        engine.apply_client_features(ClientFeatures {
+            features: vec![
+                ClientFeature {
+                    name: "parent".into(),
+                    enabled: true,
+                    enabled_rule: Some(r#"external_rule["allowed"]"#.into()),
+                    ..Default::default()
+                },
+                ClientFeature {
+                    name: "child".into(),
+                    enabled: true,
+                    dependencies: Some(vec![FeatureDependency {
+                        feature: "parent".into(),
+                        enabled: Some(true),
+                        variants: None,
+                    }]),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        });
+        engine.segment_rules.store(Arc::new(HashMap::from([
+            (
+                "allowed".into(),
+                compile_rule(r#"external_rule["allowed_user"]"#).unwrap(),
+            ),
+            (
+                "allowed_user".into(),
+                compile_rule(r#"user_id in ["alice"]"#).unwrap(),
+            ),
+        ])));
+
+        let alice = Context {
+            user_id: Some("alice".into()),
+            ..Default::default()
+        };
+        assert!(engine.is_enabled("parent", &alice, &None));
+        assert!(engine.is_enabled("child", &alice, &None));
+        assert!(!engine.is_enabled("parent", &Context::default(), &None));
+        assert!(engine.get_variant("parent", &alice, &None).feature_enabled);
+
+        let empty_rules = HashMap::new();
+        let context = EnrichedContext {
+            segment_rules: Some(&empty_rules),
+            ..EnrichedContext::from(&alice, "child", None)
+        };
+        assert_eq!(engine.check_enabled(&context), Some(false));
+    }
 
     #[test]
     fn test_grammar_rules_are_preferred_over_base_strategies() {

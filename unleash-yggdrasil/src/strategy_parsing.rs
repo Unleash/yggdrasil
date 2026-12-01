@@ -8,7 +8,7 @@ use std::num::ParseFloatError;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use crate::sendable_closures::RuleFragment;
+pub use crate::sendable_closures::RuleFragment;
 use crate::state::SdkError;
 use crate::EnrichedContext as Context;
 use chrono::{DateTime, Utc};
@@ -539,15 +539,15 @@ fn external_value(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
     }))
 }
 
+#[cfg(feature = "advanced-rules")]
 fn external_rule(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
     let [rule_name_node] = drain(node)?;
     let rule_name = string(rule_name_node);
     Ok(Box::new(move |context: &Context| {
         context
-            .external_rules
-            .get(&rule_name)
-            .map(|rule| rule(context))
-            .unwrap_or(false)
+            .segment_rules
+            .and_then(|rules| rules.get(&rule_name))
+            .is_some_and(|rule| rule(context))
     }))
 }
 
@@ -656,7 +656,12 @@ fn constraint(mut node: Pairs<Rule>) -> CompileResult<RuleFragment> {
         Rule::list_constraint => list_constraint(child.into_inner()),
         Rule::hostname_constraint => hostname_constraint(child.into_inner()),
         Rule::external_value => external_value(child.into_inner()),
+        #[cfg(feature = "advanced-rules")]
         Rule::external_rule => external_rule(child.into_inner()),
+        #[cfg(not(feature = "advanced-rules"))]
+        Rule::external_rule => Err(SdkError::StrategyParseError(
+            "External rules require the advanced-rules feature".into(),
+        )),
         Rule::ip_constraint => ip_matching_constraint(child.into_inner()),
         _ => unreachable!(),
     }?;
@@ -920,7 +925,7 @@ mod tests {
             external_results: None,
             runtime_hostname: None,
             #[cfg(feature = "advanced-rules")]
-            external_rules: HashMap::new(),
+            segment_rules: None,
         }
     }
 
@@ -938,7 +943,7 @@ mod tests {
                 external_results: None,
                 runtime_hostname: None,
                 #[cfg(feature = "advanced-rules")]
-                external_rules: HashMap::new(),
+                segment_rules: None,
             }
         }
     }
@@ -1099,7 +1104,7 @@ mod tests {
             external_results: None,
             runtime_hostname: None,
             #[cfg(feature = "advanced-rules")]
-            external_rules: HashMap::new(),
+            segment_rules: None,
         };
 
         let rule = compile_rule(rule).expect("");
@@ -1480,7 +1485,7 @@ mod tests {
         rules.insert("my_rule".to_string(), external_rule);
 
         let context = Context {
-            external_rules: rules,
+            segment_rules: Some(&rules),
             ..Context::default()
         };
 
