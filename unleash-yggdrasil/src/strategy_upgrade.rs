@@ -41,15 +41,15 @@ impl IsCustom for Strategy {
 
 #[cfg(feature = "advanced-rules")]
 pub fn upgrade_segment(segment: &Segment) -> String {
-    match upgrade_constraints(&segment.constraints) {
-        Err(_) => "false".to_owned(),
-        // This Ok(None) case should never happen - this represents
-        // a segment being empty and Unleash is supposed to prevent that.
-        // But if it does, "true" is the best possible
-        // representation of that case: effectively a set of
-        // constraints that never narrow the result
-        Ok(None) => "true".to_owned(),
-        Ok(Some(value)) => value,
+    match segment
+        .constraints
+        .iter()
+        .map(upgrade_constraint)
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(rules) if rules.is_empty() => "true".into(),
+        Ok(rules) => rules.join(" and "),
+        Err(_) => "false".into(),
     }
 }
 
@@ -315,18 +315,6 @@ fn get_rollout_target(strategy: &Strategy, target_property: &str) -> Option<usiz
         .get_param(target_property)
         .map(|value| value.parse::<usize>())
         .and_then(Result::ok)
-}
-
-fn upgrade_constraints(constraints: &Vec<Constraint>) -> Result<Option<String>, SdkError> {
-    if constraints.is_empty() {
-        return Ok(None);
-    };
-    let constraint_rules = constraints
-        .iter()
-        .map(upgrade_constraint)
-        .collect::<Result<Vec<String>, SdkError>>()?;
-    let squashed_rules = constraint_rules.join(" and ");
-    Ok(Some(squashed_rules))
 }
 
 fn is_stringy(op: &Operator) -> bool {
