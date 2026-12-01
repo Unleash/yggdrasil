@@ -39,6 +39,20 @@ impl IsCustom for Strategy {
     }
 }
 
+#[cfg(feature = "advanced-rules")]
+pub fn upgrade_segment(segment: &Segment) -> String {
+    match upgrade_constraints(&segment.constraints) {
+        Err(_) => "false".to_owned(),
+        // This Ok(None) case should never happen - this represents
+        // a segment being empty and Unleash is supposed to prevent that.
+        // But if it does, "true" is the best possible
+        // representation of that case: effectively a set of
+        // constraints that never narrow the result
+        Ok(None) => "true".to_owned(),
+        Ok(Some(value)) => value,
+    }
+}
+
 pub fn upgrade(
     strategies: &[Strategy],
     segment_map: &HashMap<i32, Segment>,
@@ -140,32 +154,53 @@ fn upgrade_strategy(
         StrategyType::Custom(_) => format!("external_value[\"customStrategy{strategy_count}\"]"),
     };
 
-    let segments = strategy
-        .segments
-        .as_ref()
-        .map(|segment| {
-            segment.iter().map(|segment_id| {
-                segment_map
-                    .get(segment_id)
-                    .map(|segment| segment.constraints.clone())
-                    .ok_or(SdkError::StrategyParseError(
-                        "Unable to resolve a segment definition to a segment value".into(),
-                    ))
-            })
-        })
-        .map(|iter| iter.collect::<Result<Vec<Vec<Constraint>>, SdkError>>())
-        .unwrap_or(Ok(vec![]))?;
+    let mut constraint_rules = Vec::new();
 
-    let mut segment_constraints: Vec<Constraint> = segments.into_iter().flatten().collect();
+    if let Some(constraints) = &strategy.constraints {
+        constraint_rules.extend(
+            constraints
+                .iter()
+                .map(upgrade_constraint)
+                .collect::<Result<Vec<String>, SdkError>>()?,
+        );
+    }
 
-    let mut raw_constraints = vec![];
-    raw_constraints.append(&mut strategy.constraints.clone().unwrap_or_default());
-    raw_constraints.append(&mut segment_constraints);
+    #[cfg(not(feature = "advanced-rules"))]
+    if let Some(segments) = &strategy.segments {
+        let upgraded = segments.iter().try_fold(
+            Vec::new(),
+            |mut upgraded, segment_id| -> Result<Vec<String>, SdkError> {
+                let segment = segment_map.get(segment_id).ok_or_else(|| {
+                    SdkError::StrategyParseError(format!("Unable to resolve segment {segment_id}"))
+                })?;
 
-    let constraints = upgrade_constraints(raw_constraints)?;
-    match constraints {
-        Some(constraints) => Ok(format!("({strategy_rule} and ({constraints}))")),
-        None => Ok(strategy_rule),
+                for segment_constraint in &segment.constraints {
+                    upgraded.push(upgrade_constraint(segment_constraint)?);
+                }
+
+                Ok(upgraded)
+            },
+        )?;
+        constraint_rules.extend(upgraded);
+    }
+
+    #[cfg(feature = "advanced-rules")]
+    {
+        if let Some(segments) = strategy.segments.as_ref() {
+            let segment_rules = segments
+                .into_iter()
+                .map(|segment| format!("external_rule[\"segment-{}\"]", segment))
+                .collect::<Vec<String>>();
+
+            constraint_rules.extend(segment_rules);
+        }
+    }
+
+    if !constraint_rules.is_empty() {
+        let constraint_rule = constraint_rules.join(" and ");
+        Ok(format!("({strategy_rule} and ({constraint_rule}))"))
+    } else {
+        Ok(strategy_rule)
     }
 }
 
@@ -282,7 +317,7 @@ fn get_rollout_target(strategy: &Strategy, target_property: &str) -> Option<usiz
         .and_then(Result::ok)
 }
 
-fn upgrade_constraints(constraints: Vec<Constraint>) -> Result<Option<String>, SdkError> {
+fn upgrade_constraints(constraints: &Vec<Constraint>) -> Result<Option<String>, SdkError> {
     if constraints.is_empty() {
         return Ok(None);
     };
