@@ -28,7 +28,7 @@ use rand::Rng;
 use serde::{de, Deserialize, Serialize};
 use state::EnrichedContext;
 use std::sync::atomic::Ordering;
-use strategy_parsing::{compile_rule, normalized_hash, RuleFragment};
+use strategy_parsing::{compile_rule, normalized_hash};
 use strategy_upgrade::{build_variant_rules, upgrade};
 #[cfg(feature = "wasm-types")]
 use tsify::Tsify;
@@ -38,6 +38,7 @@ use unleash_types::client_features::{
 };
 use unleash_types::client_metrics::ToggleStats;
 
+use crate::sendable_closures::RuleFragment;
 use crate::state::SdkError;
 
 pub use unleash_types::client_features::ClientFeatures;

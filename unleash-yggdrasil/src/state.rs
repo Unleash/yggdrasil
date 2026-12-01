@@ -1,6 +1,9 @@
 use std::{borrow::Cow, collections::HashMap};
 use unleash_types::client_features::Context;
 
+#[cfg(feature = "advanced-rules")]
+use crate::sendable_closures::RuleFragment;
+
 pub type PropertiesCow<'a> = HashMap<Cow<'a, str>, Cow<'a, str>>;
 pub type ExternalResultsCow<'a> = HashMap<Cow<'a, str>, bool>;
 
@@ -45,6 +48,8 @@ pub struct EnrichedContext<'a> {
     pub external_results: Option<ExternalResultsRef<'a>>,
     pub toggle_name: &'a str,
     pub runtime_hostname: Option<&'a str>,
+    #[cfg(feature = "advanced-rules")]
+    pub external_rules: HashMap<String, RuleFragment>,
 }
 
 impl<'a> EnrichedContext<'a> {
@@ -64,6 +69,8 @@ impl<'a> EnrichedContext<'a> {
             external_results: external_results.map(ExternalResultsRef::Strings),
             toggle_name,
             runtime_hostname: None,
+            #[cfg(feature = "advanced-rules")]
+            external_rules: HashMap::new(),
         }
     }
 }
@@ -81,6 +88,8 @@ impl<'a> EnrichedContext<'a> {
             external_results: self.external_results,
             toggle_name,
             runtime_hostname: self.runtime_hostname,
+            #[cfg(feature = "advanced-rules")]
+            external_rules: self.external_rules.clone(),
         }
     }
 }

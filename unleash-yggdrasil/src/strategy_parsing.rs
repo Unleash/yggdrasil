@@ -8,7 +8,7 @@ use std::num::ParseFloatError;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use crate::sendable_closures::SendableFragment;
+use crate::sendable_closures::RuleFragment;
 use crate::state::SdkError;
 use crate::EnrichedContext as Context;
 use chrono::{DateTime, Utc};
@@ -81,8 +81,6 @@ fn drain_partial<const N: usize>(
 }
 
 type CompileResult<T> = Result<T, SdkError>;
-
-pub type RuleFragment = Box<dyn SendableFragment + Send + Sync + 'static>;
 
 pub type ContextResolver =
     Arc<dyn for<'a> Fn(&'a Context) -> Option<Cow<'a, str>> + Send + Sync + 'static>;
@@ -541,6 +539,18 @@ fn external_value(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
     }))
 }
 
+fn external_rule(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
+    let [rule_name_node] = drain(node)?;
+    let rule_name = string(rule_name_node);
+    Ok(Box::new(move |context: &Context| {
+        context
+            .external_rules
+            .get(&rule_name)
+            .map(|rule| rule(context))
+            .unwrap_or(false)
+    }))
+}
+
 fn harvest_set(node: Pairs<Rule>) -> HashSet<String> {
     node.into_iter().map(string).collect::<HashSet<String>>()
 }
@@ -646,6 +656,7 @@ fn constraint(mut node: Pairs<Rule>) -> CompileResult<RuleFragment> {
         Rule::list_constraint => list_constraint(child.into_inner()),
         Rule::hostname_constraint => hostname_constraint(child.into_inner()),
         Rule::external_value => external_value(child.into_inner()),
+        Rule::external_rule => external_rule(child.into_inner()),
         Rule::ip_constraint => ip_matching_constraint(child.into_inner()),
         _ => unreachable!(),
     }?;
@@ -908,6 +919,8 @@ mod tests {
             toggle_name: "".into(),
             external_results: None,
             runtime_hostname: None,
+            #[cfg(feature = "advanced-rules")]
+            external_rules: HashMap::new(),
         }
     }
 
@@ -924,6 +937,8 @@ mod tests {
                 toggle_name: "".into(),
                 external_results: None,
                 runtime_hostname: None,
+                #[cfg(feature = "advanced-rules")]
+                external_rules: HashMap::new(),
             }
         }
     }
@@ -1083,6 +1098,8 @@ mod tests {
             toggle_name: "".into(),
             external_results: None,
             runtime_hostname: None,
+            #[cfg(feature = "advanced-rules")]
+            external_rules: HashMap::new(),
         };
 
         let rule = compile_rule(rule).expect("");
@@ -1450,5 +1467,23 @@ mod tests {
         let context = Context::default();
 
         assert!(!rule(&context));
+    }
+
+    #[test]
+    #[cfg(feature = "advanced-rules")]
+    fn external_rule_matches() {
+        let external_rule = compile_rule("true").unwrap();
+
+        let rule = compile_rule("external_rule[\"my_rule\"]").unwrap();
+
+        let mut rules = std::collections::HashMap::new();
+        rules.insert("my_rule".to_string(), external_rule);
+
+        let context = Context {
+            external_rules: rules,
+            ..Context::default()
+        };
+
+        assert!(rule(&context));
     }
 }
