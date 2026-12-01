@@ -909,11 +909,11 @@ impl EngineState {
                 .as_ref()
                 .map(|items| {
                     items
-                        .into_iter()
+                        .iter()
                         .map(|segment| {
                             use crate::strategy_upgrade::upgrade_segment;
 
-                            (segment.id, upgrade_segment(&segment))
+                            (segment.id, upgrade_segment(segment))
                         })
                         .map(|(segment_id, segment_rule)| {
                             (

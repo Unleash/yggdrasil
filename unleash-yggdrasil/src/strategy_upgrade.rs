@@ -139,7 +139,7 @@ impl From<&str> for StrategyType {
 
 fn upgrade_strategy(
     strategy: &Strategy,
-    segment_map: &HashMap<i32, Segment>,
+    #[allow(unused_variables)] segment_map: &HashMap<i32, Segment>,
     strategy_count: usize,
 ) -> Result<String, SdkError> {
     let strategy_rule = match StrategyType::from(strategy.name.as_str()) {
@@ -188,7 +188,7 @@ fn upgrade_strategy(
     {
         if let Some(segments) = strategy.segments.as_ref() {
             let segment_rules = segments
-                .into_iter()
+                .iter()
                 .map(|segment| format!("external_rule[\"segment-{}\"]", segment))
                 .collect::<Vec<String>>();
 
