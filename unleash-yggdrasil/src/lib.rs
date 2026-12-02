@@ -902,6 +902,31 @@ impl EngineState {
     }
 
     pub fn apply_client_features(&self, toggles: ClientFeatures) -> Option<Vec<EvalWarning>> {
+        #[cfg(feature = "advanced-rules")]
+        {
+            let segment_rules = toggles
+                .segments
+                .as_ref()
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|segment| {
+                            use crate::strategy_upgrade::upgrade_segment;
+
+                            (segment.id, upgrade_segment(segment))
+                        })
+                        .map(|(segment_id, segment_rule)| {
+                            (
+                                format!("segment-{segment_id}"),
+                                compile_rule(&segment_rule).unwrap_or_else(|_| Box::new(|_| false)),
+                            )
+                        })
+                        .collect::<HashMap<String, RuleFragment>>()
+                })
+                .unwrap_or_default();
+            self.segment_rules.store(Arc::new(segment_rules));
+        }
+
         let (compiled_state, warnings) = compile_state(&toggles);
         self.previous_state.store(Arc::new(toggles));
         self.compiled_state.store(Some(Arc::new(compiled_state)));
