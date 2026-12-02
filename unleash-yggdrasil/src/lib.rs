@@ -28,7 +28,7 @@ use rand::Rng;
 use serde::{de, Deserialize, Serialize};
 use state::EnrichedContext;
 use std::sync::atomic::Ordering;
-use strategy_parsing::{compile_rule, normalized_hash, RuleFragment};
+use strategy_parsing::{compile_rule, normalized_hash};
 use strategy_upgrade::{build_variant_rules, upgrade};
 #[cfg(feature = "wasm-types")]
 use tsify::Tsify;
@@ -38,6 +38,7 @@ use unleash_types::client_features::{
 };
 use unleash_types::client_metrics::ToggleStats;
 
+use crate::sendable_closures::RuleFragment;
 use crate::state::SdkError;
 
 pub use unleash_types::client_features::ClientFeatures;
@@ -302,6 +303,8 @@ pub struct EngineState {
     toggle_metrics_start: AtomicI64,
     pub started: DateTime<Utc>,
     impact_metrics: impact_metrics::InMemoryMetricRegistry,
+    #[cfg(feature = "advanced-rules")]
+    pub segment_rules: ArcSwap<HashMap<String, RuleFragment>>,
 }
 
 impl EngineState {
@@ -313,6 +316,8 @@ impl EngineState {
             previous_state: Default::default(),
             started,
             impact_metrics: Default::default(),
+            #[cfg(feature = "advanced-rules")]
+            segment_rules: Default::default(),
         }
     }
 }
@@ -327,6 +332,8 @@ impl Default for EngineState {
             previous_state: Default::default(),
             started: Utc::now(),
             impact_metrics: Default::default(),
+            #[cfg(feature = "advanced-rules")]
+            segment_rules: Default::default(),
         }
     }
 }
@@ -598,6 +605,14 @@ impl EngineState {
     }
 
     fn enabled(&self, toggle: &CompiledToggle, context: &EnrichedContext) -> bool {
+        #[cfg(feature = "advanced-rules")]
+        let segment_rules = context
+            .segment_rules
+            .is_none()
+            .then(|| self.segment_rules.load());
+        #[cfg(feature = "advanced-rules")]
+        let context = &context.with_segment_rules(segment_rules.as_deref().map(Arc::as_ref));
+
         toggle.enabled
             && self.is_parent_dependency_satisfied(toggle, context)
             && (toggle.compiled_strategy)(context)
@@ -797,6 +812,14 @@ impl EngineState {
         toggle: &'a CompiledToggle,
         context: &EnrichedContext,
     ) -> (bool, Option<MatchedStrategyVariants<'a>>) {
+        #[cfg(feature = "advanced-rules")]
+        let segment_rules = context
+            .segment_rules
+            .is_none()
+            .then(|| self.segment_rules.load());
+        #[cfg(feature = "advanced-rules")]
+        let context = &context.with_segment_rules(segment_rules.as_deref().map(Arc::as_ref));
+
         if !toggle.enabled || !self.is_parent_dependency_satisfied(toggle, context) {
             return (false, None);
         }

@@ -5,6 +5,8 @@
 
 use crate::EnrichedContext as Context;
 
+pub type RuleFragment = Box<dyn SendableFragment + Send + Sync + 'static>;
+
 pub trait SendableFragment: Fn(&Context) -> bool {
     fn clone_boxed(&self) -> Box<dyn SendableFragment + Send + Sync + 'static>;
 }

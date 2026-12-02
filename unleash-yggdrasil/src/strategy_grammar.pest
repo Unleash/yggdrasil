@@ -76,6 +76,7 @@ constraint = {
         | regex_constraint
         | list_constraint
         | external_value
+        | external_rule
     )
 }
     default_strategy_constraint = { boolean }
@@ -94,6 +95,7 @@ constraint = {
         stickiness_param = { "sticky on " ~ context_value ~ ( NULL_COALESCE ~ context_value)* }
         group_id_param = { "with group_id of" ~ string }
     external_value = { "external_value[" ~ string ~ "]" }
+    external_rule = { "external_rule[" ~ string ~ "]" }
 
 context_value = { random | user_id | session_id | remote_address | app_name | environment | current_time | property }
     user_id         = { "user_id" }
