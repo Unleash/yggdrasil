@@ -53,7 +53,7 @@ fn get_toggle<'a>(state: &'a CompiledState, name: &str) -> Option<&'a CompiledTo
 #[cfg(all(feature = "hostname", target_arch = "wasm32"))]
 mod wasm_hostname;
 
-pub const SUPPORTED_SPEC_VERSION: &str = "6.1.0";
+pub const SUPPORTED_SPEC_VERSION: &str = include_str!("../client-specification-version");
 const VARIANT_NORMALIZATION_SEED: u32 = 86028157;
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 type VariantRuleSet = Vec<(RuleFragment, Vec<CompiledVariant>, String)>;
@@ -2203,6 +2203,20 @@ mod test {
     fn engine_is_send_and_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<EngineState>();
+    }
+
+    #[test]
+    fn supported_spec_version_is_a_semantic_version() {
+        let parts: Vec<&str> = crate::SUPPORTED_SPEC_VERSION.split('.').collect();
+
+        assert_eq!(parts.len(), 3, "{:?}", crate::SUPPORTED_SPEC_VERSION);
+        assert!(
+            parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())),
+            "{:?}",
+            crate::SUPPORTED_SPEC_VERSION
+        );
     }
 }
 

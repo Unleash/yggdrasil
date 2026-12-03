@@ -70,11 +70,14 @@ jobs:
           sarif_file: rust-clippy-results.sarif
           category: clippy
           wait-for-processing: true
+      - name: Read client spec version
+        id: client_spec
+        run: echo "version=$(cat unleash-yggdrasil/client-specification-version)" >> "$GITHUB_OUTPUT"
       - name: Get client spec
         uses: actions/checkout@v3
         with:
           repository: Unleash/client-specification
-          ref: v6.1.0
+          ref: v${{ steps.client_spec.outputs.version }}
           path: client-specification
       - name: Run tests
         run: |
