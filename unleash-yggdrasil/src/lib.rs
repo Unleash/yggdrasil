@@ -34,13 +34,14 @@ use strategy_upgrade::{build_variant_rules, upgrade};
 use tsify::Tsify;
 pub use unleash_types::client_features::Context;
 use unleash_types::client_features::{
-    ClientFeature, ClientFeaturesDelta, FeatureDependency, Override, Payload, Segment, Variant,
+    ClientFeaturesDelta, FeatureDependency, Override, Payload, Segment, Variant,
 };
 use unleash_types::client_metrics::ToggleStats;
 
 use crate::sendable_closures::RuleFragment;
 use crate::state::SdkError;
 
+pub use unleash_types::client_features::ClientFeature;
 pub use unleash_types::client_features::ClientFeatures;
 pub use unleash_types::client_metrics::MetricBucket;
 
