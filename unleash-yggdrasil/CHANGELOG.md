@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0](https://github.com/Unleash/yggdrasil/compare/v0.21.7...v0.22.0) - 2026-12-03
+
+### 🚀 Features
+- re-export clientfeature type ([#376](https://github.com/Unleash/yggdrasil/issues/376)) (by @sighphyre) - #376
+- rule references ([#372](https://github.com/Unleash/yggdrasil/issues/372)) (by @sighphyre) - #372
+- simple evalaution for enabled rules ([#371](https://github.com/Unleash/yggdrasil/issues/371)) (by @sighphyre) - #371
+
+### 💼 Other
+- add arbitrary return values from the grammar ([#355](https://github.com/Unleash/yggdrasil/issues/355)) (by @sighphyre) - #355
+- if statement resolution for the grammar ([#354](https://github.com/Unleash/yggdrasil/issues/354)) (by @sighphyre) - #354
+
+### ⚙️ Miscellaneous Tasks
+- make sure client spec versions do not drift ([#375](https://github.com/Unleash/yggdrasil/issues/375)) (by @alexanto) - #375
+- implement segments as rule lookups ([#373](https://github.com/Unleash/yggdrasil/issues/373)) (by @sighphyre) - #373
+- add advanced rule feature flag ([#370](https://github.com/Unleash/yggdrasil/issues/370)) (by @sighphyre) - #370
+- remove unnecssary mutables ([#369](https://github.com/Unleash/yggdrasil/issues/369)) (by @sighphyre) - #369
+
+### Contributors
+
+* @sighphyre
+* @alexanto
+
 ## [0.21.7](https://github.com/Unleash/yggdrasil/compare/v0.21.6...v0.21.7) - 2026-10-28
 
 ### 🚀 Features
