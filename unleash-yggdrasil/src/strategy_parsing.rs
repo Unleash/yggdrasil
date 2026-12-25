@@ -323,6 +323,45 @@ fn numeric_constraint(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
     }))
 }
 
+fn string_ordinal_constraint(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
+    let [context_getter_node, ordinal_operation_node, comparison_node] = drain(node)?;
+
+    let context_getter = context_value(context_getter_node.into_inner())?;
+    let ordinal_operation = to_ordinal_comparator(ordinal_operation_node);
+    let comparison = string(comparison_node);
+
+    Ok(Box::new(move |context: &Context| {
+        let Some(value) = context_getter(context) else {
+            return false;
+        };
+
+        let ordering = value.as_ref().cmp(&comparison);
+        match ordinal_operation {
+            OrdinalComparator::Lte => ordering.is_le(),
+            OrdinalComparator::Lt => ordering.is_lt(),
+            OrdinalComparator::Gte => ordering.is_ge(),
+            OrdinalComparator::Gt => ordering.is_gt(),
+            OrdinalComparator::Eq => ordering.is_eq(),
+        }
+    }))
+}
+
+fn string_between_constraint(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
+    let [context_getter_node, _, lower_bound_node, _, upper_bound_node] = drain(node)?;
+
+    let context_getter = context_value(context_getter_node.into_inner())?;
+    let lower_bound = string(lower_bound_node);
+    let upper_bound = string(upper_bound_node);
+
+    Ok(Box::new(move |context: &Context| {
+        let Some(value) = context_getter(context) else {
+            return false;
+        };
+
+        value.as_ref() >= lower_bound.as_str() && value.as_ref() <= upper_bound.as_str()
+    }))
+}
+
 fn date_constraint(node: Pairs<Rule>) -> CompileResult<RuleFragment> {
     let [context_getter_node, ordinal_operation_node, date_node] = drain(node)?;
 
@@ -648,6 +687,8 @@ fn constraint(mut node: Pairs<Rule>) -> CompileResult<RuleFragment> {
     let constraint = match child.as_rule() {
         Rule::date_constraint => date_constraint(child.into_inner()),
         Rule::numeric_constraint => numeric_constraint(child.into_inner()),
+        Rule::string_ordinal_constraint => string_ordinal_constraint(child.into_inner()),
+        Rule::string_between_constraint => string_between_constraint(child.into_inner()),
         Rule::regex_constraint => regex_constraint(child.into_inner()),
         Rule::semver_constraint => semver_constraint(child.into_inner()),
         Rule::rollout_constraint => rollout_constraint(child.into_inner()), //TODO: Do we need to support inversion here?
@@ -1010,6 +1051,44 @@ mod tests {
     #[test_case("4", "user_id == 3", false)]
     fn test_numeric_eq(user_id: &str, rule: &str, expected: bool) {
         run_test(user_id, rule, expected);
+    }
+
+    #[test_case("bravo", "user_id < \"charlie\"", true)]
+    #[test_case("bravo", "user_id <= \"bravo\"", true)]
+    #[test_case("bravo", "user_id == \"bravo\"", true)]
+    #[test_case("bravo", "user_id >= \"bravo\"", true)]
+    #[test_case("bravo", "user_id > \"alpha\"", true)]
+    #[test_case("Bravo", "user_id > \"alpha\"", false)]
+    fn test_string_ordinal_comparisons(user_id: &str, rule: &str, expected: bool) {
+        run_test(user_id, rule, expected);
+    }
+
+    #[test_case("bravo", "user_id between \"bravo\" and \"charlie\"", true)]
+    #[test_case("charlie", "user_id between \"bravo\" and \"charlie\"", true)]
+    #[test_case("alpha", "user_id between \"bravo\" and \"charlie\"", false)]
+    #[test_case("delta", "user_id between \"bravo\" and \"charlie\"", false)]
+    #[test_case(
+        "zebra",
+        "user_id between \"a\" and \"f\" or user_id between \"x\" and \"zz\"",
+        true
+    )]
+    #[test_case(
+        "mango",
+        "user_id between \"a\" and \"f\" or user_id between \"x\" and \"zz\"",
+        false
+    )]
+    fn test_string_between(user_id: &str, rule: &str, expected: bool) {
+        run_test(user_id, rule, expected);
+    }
+
+    #[test]
+    fn test_string_comparison_with_missing_context_value() {
+        let context = Context::default();
+        let ordinal_rule = compile_rule("context[\"missing\"] < \"value\"").unwrap();
+        let between_rule = compile_rule("context[\"missing\"] between \"a\" and \"z\"").unwrap();
+
+        assert!(!ordinal_rule(&context));
+        assert!(!between_rule(&context));
     }
 
     #[test_case("30.0.0", "user_id == 30.0.0", true)]
