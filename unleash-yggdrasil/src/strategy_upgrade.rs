@@ -217,7 +217,7 @@ fn upgrade_flexible_rollout_strategy(strategy: &Strategy) -> String {
             );
 
             if let Some(group_id) = strategy.get_param("groupId") {
-                rule = format!("{rule} with group_id of \"{group_id}\"");
+                rule = format!("{rule} with group_id of \"{}\"", escape_string(group_id));
             }
 
             rule
@@ -234,7 +234,7 @@ fn upgrade_user_id_strategy(strategy: &Strategy) -> String {
                 //The escaping of quotes is to tolerate a legacy validation in bug in the Unleash server,
                 // which would save an incorrect parameter set for the strategy. This will still likely
                 // cause Yggdrasil to evalute the strategy as off for most cases, but it will allow the rule to compile
-                .map(|id| format!("\"{}\"", escape_quotes(id.trim())))
+                .map(|id| format!("\"{}\"", escape_string(id.trim())))
                 .collect::<Vec<String>>()
                 .join(",");
             format!("user_id in [{user_ids}]")
@@ -266,7 +266,10 @@ fn upgrade_session_id_rollout_strategy(strategy: &Strategy) -> String {
     let group_id = strategy.get_param("groupId");
     match (percentage, group_id) {
         (Some(percentage), Some(group_id)) => {
-            format!("{percentage}% sticky on session_id with group_id of \"{group_id}\"")
+            format!(
+                "{percentage}% sticky on session_id with group_id of \"{}\"",
+                escape_string(group_id)
+            )
         }
         _ => "false".into(),
     }
@@ -278,7 +281,10 @@ fn upgrade_user_id_rollout_strategy(strategy: &Strategy) -> String {
     let group_id = strategy.get_param("groupId");
     match (percentage, group_id) {
         (Some(percentage), Some(group_id)) => {
-            format!("{percentage}% sticky on user_id with group_id of \"{group_id}\"")
+            format!(
+                "{percentage}% sticky on user_id with group_id of \"{}\"",
+                escape_string(group_id)
+            )
         }
         _ => "false".into(),
     }
@@ -295,7 +301,7 @@ fn upgrade_hostname(strategy: &Strategy) -> String {
         .collect::<Vec<&str>>()
         .iter()
         .map(|x| x.trim())
-        .map(|x| format!("\"{x}\""))
+        .map(|x| format!("\"{}\"", escape_string(x)))
         .collect::<Vec<String>>()
         .join(", ");
     format!("hostname in [{hosts}]")
@@ -329,8 +335,8 @@ fn is_stringy(op: &Operator) -> bool {
     )
 }
 
-fn escape_quotes(stringy_operator: &str) -> String {
-    stringy_operator.replace('\"', "\\\"")
+fn escape_string(stringy_operator: &str) -> String {
+    stringy_operator.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 fn upgrade_constraint(constraint: &Constraint) -> Result<String, SdkError> {
@@ -348,7 +354,7 @@ fn upgrade_constraint(constraint: &Constraint) -> Result<String, SdkError> {
             .map(|values| {
                 values
                     .iter()
-                    .map(|x| format!("\"{}\"", escape_quotes(x)))
+                    .map(|x| format!("\"{}\"", escape_string(x)))
                     .collect::<Vec<String>>()
                     .join(", ")
             })
@@ -357,7 +363,7 @@ fn upgrade_constraint(constraint: &Constraint) -> Result<String, SdkError> {
     } else if constraint.operator == Operator::RegexMatch {
         format!(
             "\"{}\"",
-            escape_quotes(constraint.value.as_ref().unwrap_or(&"".to_string()))
+            escape_string(constraint.value.as_ref().unwrap_or(&"".to_string()))
         )
     } else {
         if constraint.operator == Operator::SemverEq
@@ -458,14 +464,16 @@ fn upgrade_context_name(context_name: &str) -> String {
         "environment" => "environment".into(),
         "appName" => "app_name".into(),
         "remoteAddress" => "remote_address".into(),
-        _ => format!("context[\"{context_name}\"]"),
+        _ => format!("context[\"{}\"]", escape_string(context_name)),
     }
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
-    use crate::strategy_parsing::compile_rule;
+    use crate::sendable_closures::RuleFragment;
+    use crate::state::{EnrichedContext as Context, PropertiesRef};
+    use crate::strategy_parsing::{compile_rule, normalized_hash};
 
     use super::*;
     use std::collections::HashMap;
@@ -1073,5 +1081,153 @@ mod tests {
             rule.as_str(),
             "user_id in [\"[\\\"123\\\"\",\"\\\"456\\\"\",\"\\\"789\\\"]\"]"
         );
+    }
+
+    #[test_case(r"C:\dir\"; "trailing backslash")]
+    #[test_case(r"C:\dir"; "backslash in the middle")]
+    #[test_case(r"a\\"; "two trailing backslashes")]
+    #[test_case(r#"a\"b"#; "backslash before a quote")]
+    #[test_case(r#"a"b"#; "quote")]
+    fn constraint_values_survive_upgrade_and_compile(value: &str) {
+        let constraint = Constraint {
+            context_name: "userId".into(),
+            operator: Operator::In,
+            case_insensitive: false,
+            inverted: false,
+            values: Some(vec![value.into(), "other".into()]),
+            value: None,
+        };
+
+        let rule = upgrade_constraint(&constraint).expect("Failed to upgrade constraint");
+        let rule = compile_rule(&rule).expect("Failed to compile rule");
+
+        assert!(rule(&context_from_id(value)));
+        assert!(rule(&context_from_id("other")));
+        assert!(!rule(&context_from_id("someone else")));
+    }
+
+    #[test_case(r"domain\"; "trailing backslash")]
+    #[test_case(r"a\b"; "backslash in the middle")]
+    #[test_case(r#"a\\"b"#; "two backslashes before a quote")]
+    #[test_case(r#"a"b"#; "quote")]
+    fn context_names_survive_upgrade_and_compile(name: &str) {
+        let constraint = Constraint {
+            context_name: name.into(),
+            operator: Operator::In,
+            case_insensitive: false,
+            inverted: false,
+            values: Some(vec!["1".into()]),
+            value: None,
+        };
+
+        let rule = upgrade_constraint(&constraint).expect("Failed to upgrade constraint");
+        let rule = compile_rule(&rule).expect("Failed to compile rule");
+
+        let properties = HashMap::from([(name.to_string(), "1".to_string())]);
+        let context = Context {
+            properties: Some(PropertiesRef::Strings(&properties)),
+            ..context_from_id("7")
+        };
+        assert!(rule(&context));
+        assert!(!rule(&context_from_id("7")));
+    }
+
+    #[test]
+    fn user_ids_with_a_trailing_backslash_survive_upgrade_and_compile() {
+        let rule = compile_strategy("userWithId", &[("userIds", r"DOMAIN\, 123")]);
+
+        assert!(rule(&context_from_id(r"DOMAIN\")));
+        assert!(rule(&context_from_id("123")));
+        assert!(!rule(&context_from_id("DOMAIN")));
+    }
+
+    #[test]
+    fn regex_escapes_survive_upgrade_and_compile() {
+        let constraint = Constraint {
+            context_name: "userId".into(),
+            operator: Operator::RegexMatch,
+            case_insensitive: false,
+            inverted: false,
+            values: None,
+            value: Some(r"^a\\\d+$".into()),
+        };
+
+        let rule = upgrade_constraint(&constraint).expect("Failed to upgrade constraint");
+        let rule = compile_rule(&rule).expect("Failed to compile rule");
+
+        assert!(rule(&context_from_id(r"a\42")));
+        assert!(!rule(&context_from_id("a42")));
+    }
+
+    #[test_case("flexibleRollout", "rollout"; "flexible rollout")]
+    #[test_case("gradualRolloutUserId", "percentage"; "gradual rollout on user id")]
+    #[test_case("gradualRolloutSessionId", "percentage"; "gradual rollout on session id")]
+    fn group_id_is_hashed_as_written(strategy_name: &str, percentage: &str) {
+        for group_id in [r"a\b", r"a\\b", r"a\", r#"a"b"#, r#"a\"b"#] {
+            let rule = compile_strategy(
+                strategy_name,
+                &[
+                    (percentage, "50"),
+                    ("stickiness", "default"),
+                    ("groupId", group_id),
+                ],
+            );
+
+            for id in 0..100 {
+                let id = id.to_string();
+                let context = context_from_id(&id);
+                let expected = normalized_hash(group_id, &id, 100, 0).unwrap() <= 50;
+
+                assert_eq!(rule(&context), expected, "groupId {group_id}, id {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn hostnames_are_escaped() {
+        let strategy = strategy_with("applicationHostname", &[("hostNames", r#"a\, b"c"#)]);
+        let rule = upgrade_strategy(&strategy, &HashMap::new(), 0).unwrap();
+
+        assert_eq!(rule, r#"hostname in ["a\\", "b\"c"]"#);
+        assert!(compile_rule(&rule).is_ok());
+    }
+
+    fn strategy_with(name: &str, parameters: &[(&str, &str)]) -> Strategy {
+        Strategy {
+            name: name.into(),
+            parameters: Some(
+                parameters
+                    .iter()
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect(),
+            ),
+            constraints: None,
+            segments: None,
+            sort_order: None,
+            variants: None,
+        }
+    }
+
+    fn compile_strategy(name: &str, parameters: &[(&str, &str)]) -> RuleFragment {
+        let rule = upgrade_strategy(&strategy_with(name, parameters), &HashMap::new(), 0)
+            .expect("Failed to upgrade strategy");
+        compile_rule(&rule).expect("Failed to compile rule")
+    }
+
+    fn context_from_id(id: &str) -> Context<'_> {
+        Context {
+            user_id: Some(id),
+            session_id: Some(id),
+            environment: None,
+            app_name: None,
+            current_time: None,
+            remote_address: None,
+            properties: None,
+            external_results: None,
+            toggle_name: "",
+            runtime_hostname: None,
+            #[cfg(feature = "advanced-rules")]
+            segment_rules: None,
+        }
     }
 }
