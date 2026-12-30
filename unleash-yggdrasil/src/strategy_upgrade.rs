@@ -329,6 +329,10 @@ fn is_stringy(op: &Operator) -> bool {
     )
 }
 
+fn is_string_ordinal(op: &Operator) -> bool {
+    matches!(op, Operator::Unknown(operator) if matches!(operator.as_str(), "STR_GT" | "STR_GTE" | "STR_LT" | "STR_LTE"))
+}
+
 fn escape_quotes(stringy_operator: &str) -> String {
     stringy_operator.replace('\"', "\\\"")
 }
@@ -341,7 +345,28 @@ fn upgrade_constraint(constraint: &Constraint) -> Result<String, SdkError> {
         })?;
     let inversion = if constraint.inverted { "!" } else { "" };
 
-    let value = if is_stringy(&constraint.operator) {
+    let value = if matches!(&constraint.operator, Operator::Unknown(operator) if operator == "STR_BETWEEN")
+    {
+        let values = constraint
+            .values
+            .as_ref()
+            .filter(|values| values.len() == 2)
+            .ok_or_else(|| {
+                SdkError::StrategyParseError("STR_BETWEEN requires exactly two values".into())
+            })?;
+        format!(
+            "\"{}\" and \"{}\"",
+            escape_quotes(&values[0]),
+            escape_quotes(&values[1])
+        )
+    } else if is_string_ordinal(&constraint.operator) {
+        format!(
+            "\"{}\"",
+            escape_quotes(constraint.value.as_ref().ok_or_else(|| {
+                SdkError::StrategyParseError("Failed to resolve constraint value".into())
+            })?)
+        )
+    } else if is_stringy(&constraint.operator) {
         let values = constraint
             .values
             .clone()
@@ -434,7 +459,14 @@ fn upgrade_operator(op: &Operator, case_insensitive: bool) -> Option<String> {
         Operator::SemverLte => Some("<=".into()),
         Operator::SemverGte => Some(">=".into()),
         Operator::InCidr => Some("in_cidr".into()),
-        Operator::Unknown(_) => None,
+        Operator::Unknown(operator) => match operator.as_str() {
+            "STR_GT" => Some(">".into()),
+            "STR_GTE" => Some(">=".into()),
+            "STR_LT" => Some("<".into()),
+            "STR_LTE" => Some("<=".into()),
+            "STR_BETWEEN" => Some("between".into()),
+            _ => None,
+        },
     }
 }
 
@@ -824,6 +856,10 @@ mod tests {
     #[test_case(Operator::SemverGt, "user_id > 7")]
     #[test_case(Operator::DateAfter, "user_id > 7")]
     #[test_case(Operator::DateBefore, "user_id < 7")]
+    #[test_case(Operator::Unknown("STR_GT".into()), "user_id > \"7\"")]
+    #[test_case(Operator::Unknown("STR_GTE".into()), "user_id >= \"7\"")]
+    #[test_case(Operator::Unknown("STR_LT".into()), "user_id < \"7\"")]
+    #[test_case(Operator::Unknown("STR_LTE".into()), "user_id <= \"7\"")]
     fn comparator_constraint(op: Operator, expected: &str) {
         let constraint = Constraint {
             context_name: "userId".into(),
@@ -835,6 +871,21 @@ mod tests {
         };
         let rule = upgrade_constraint(&constraint).expect("Failed to upgrade constraint");
         assert_eq!(rule.as_str(), expected);
+    }
+
+    #[test]
+    fn upgrades_string_between_constraint() {
+        let constraint = Constraint {
+            context_name: "userId".into(),
+            operator: Operator::Unknown("STR_BETWEEN".into()),
+            case_insensitive: false,
+            inverted: false,
+            values: Some(vec!["a".into(), "z".into()]),
+            value: None,
+        };
+
+        let rule = upgrade_constraint(&constraint).expect("Failed to upgrade constraint");
+        assert_eq!(rule, "user_id between \"a\" and \"z\"");
     }
 
     #[test_case(Operator::NumLt)]
