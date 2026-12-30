@@ -156,7 +156,7 @@ fn context_value(node: Pairs<Rule>) -> CompileResult<ContextResolver> {
                 .unwrap_or(100);
 
             Arc::new(move |_c: &Context| {
-                Some(Cow::Owned(rand::rng().random_range(1..value).to_string()))
+                Some(Cow::Owned(rand::rng().random_range(0..value).to_string()))
             })
         }
 
@@ -1059,6 +1059,26 @@ mod tests {
         let context = Context::default();
 
         assert!(rule(&context));
+    }
+
+    #[test]
+    fn random_below_one_percent_is_sometimes_true() {
+        let rule = compile_rule("random < 1").unwrap();
+        let context = Context::default();
+
+        // the chance of 10,000 draws at 1% without a single hit is about 1 in 10^44
+        assert!((0..10_000).any(|_| rule(&context)));
+    }
+
+    #[test_case("random < 0", false)]
+    #[test_case("random < 100", true)]
+    #[test_case("random[10] < 0", false)]
+    #[test_case("random[10] < 10", true)]
+    fn random_stays_within_its_bounds(rule: &str, expected: bool) {
+        let rule = compile_rule(rule).unwrap();
+        let context = Context::default();
+
+        assert!((0..10_000).all(|_| rule(&context) == expected));
     }
 
     #[test_case("true", true)]
