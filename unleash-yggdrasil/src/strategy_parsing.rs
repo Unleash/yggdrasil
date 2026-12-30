@@ -182,10 +182,7 @@ pub(crate) fn coalesce_context_property(node: Pairs<Rule>) -> CompileResult<Cont
 
 fn context_property(node: Pairs<Rule>) -> CompileResult<ContextResolver> {
     let [content_node] = drain(node)?;
-    let mut chars = content_node.as_str().chars();
-    chars.next();
-    chars.next_back();
-    let context_name = chars.as_str().to_string();
+    let context_name = string(content_node);
 
     Ok(Arc::new(move |context: &Context| -> Option<Cow<'_, str>> {
         context
@@ -286,8 +283,18 @@ fn string(node: Pair<Rule>) -> String {
     let mut chars = node.as_str().chars();
     chars.next();
     chars.next_back();
-    let string: String = chars.as_str().into();
-    string.replace("\\\"", "\"")
+
+    let mut unescaped = String::with_capacity(chars.as_str().len());
+    while let Some(c) = chars.next() {
+        match (c, chars.clone().next()) {
+            ('\\', Some(escaped @ ('\\' | '"'))) => {
+                unescaped.push(escaped);
+                chars.next();
+            }
+            _ => unescaped.push(c),
+        }
+    }
+    unescaped
 }
 
 fn ip(node: Pair<Rule>) -> Result<IpNetwork, IpNetworkError> {
@@ -1366,6 +1373,17 @@ mod tests {
         let context = context_from_user_id("some\"thing");
 
         assert!(rule(&context));
+    }
+
+    #[test_case(r#"user_id in ["dir\\"]"#, r"dir\"; "escaped backslash before the closing quote")]
+    #[test_case(r#"user_id in ["a\\\"b"]"#, r#"a\"b"#; "escaped backslash then escaped quote")]
+    #[test_case(r#"user_id in ["a\\b"]"#, r"a\b"; "escaped backslash in the middle")]
+    #[test_case(r#"user_id in ["a\b"]"#, r"a\b"; "single backslash is kept")]
+    #[test_case(r#"user_id in ["x\\", "y"]"#, "y"; "string after one ending in a backslash")]
+    fn evaluates_backslashes_in_stringy_rules_correctly(rule: &str, user_id: &str) {
+        let rule = compile_rule(rule).unwrap();
+
+        assert!(rule(&context_from_user_id(user_id)));
     }
 
     #[test]

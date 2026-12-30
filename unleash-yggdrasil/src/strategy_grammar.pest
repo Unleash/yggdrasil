@@ -3,7 +3,7 @@ int = { ("+" | "-")? ~ ASCII_DIGIT+ }
 
 percentage = { ("100" | (ASCII_DIGIT ~ ASCII_DIGIT?)) ~ "%" }
 
-string = @{ "\"" ~ ( !("\\\"" | "\"") ~ ANY | "\\" ~ "\"")* ~ "\"" }
+string = @{ "\"" ~ ( "\\\\" | "\\\"" | !"\"" ~ ANY )* ~ "\"" }
 
 semver = @{ ASCII_DIGIT+ ~ "."  ~ ASCII_DIGIT+ ~ "."  ~ ASCII_DIGIT+ ~ semver_patch? ~ semver_build? }
     semver_patch    = @{ "-" ~ semver_fragment }
